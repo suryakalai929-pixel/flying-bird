@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Flying Bird — Simple Flappy Bird Clone</title>
+  <style>
+    :root{--bg:#87CEEB;--ground:#DEB887;--pipe:#2E8B57;--bird:#FFD700}
+    html,body{height:100%;margin:0;font-family:system-ui,Segoe UI,Roboto,Helvetica,Arial}
+    .wrap{height:100%;display:flex;align-items:center;justify-content:center;background:linear-gradient(#87CEEB 60%, #cbe6ff 100%)}
+    canvas{background:transparent;border-radius:12px;box-shadow:0 8px 30px rgba(0,0,0,0.15)}
+    .ui{position:fixed;left:16px;top:16px;color:#123;user-select:none}
+    .hint{position:fixed;right:16px;top:16px;color:#123}
+    .footer{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);color:#123}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <canvas id="game" width="480" height="640" aria-label="Flying Bird game"></canvas>
+  </div>
+  <div class="ui">Score: <span id="score">0</span></div>
+  <div class="hint">Space / Click / Tap to flap • R to restart</div>
+  <div class="footer">Flying Bird — made with ♥</div>
+
+  <script>
+    // Flying Bird — a compact, self-contained Flappy Bird-like game
+    // Controls: Space / Click / Touch to flap. R to restart.
+
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+    const scoreEl = document.getElementById('score');
+    const W = canvas.width, H = canvas.height;
+
+    // Game state
+    let bird = { x: 100, y: H/2, r: 16, vy: 0 };
+    let gravity = 0.55, flapPower = -9, pipeGap = 150, pipeWidth = 60;
+    let pipes = [], frame = 0, score = 0, high = 0, speed = 2.4;
+    let running = false, dead = false;
+
+    // Load high score
+    try{ high = parseInt(localStorage.getItem('fb_high'))||0 }catch(e){high=0}
+
+    function reset(){
+      bird = { x: 100, y: H/2, r: 16, vy: 0 };
+      pipes = [];
+      frame = 0; score = 0; running = true; dead = false; speed = 2.4;
+      scoreEl.textContent = score;
+    }
+
+    function spawnPipe(){
+      const min = 60; const max = H - 120 - pipeGap;
+      const top = Math.floor(Math.random() * (max - min + 1) + min);
+      pipes.push({ x: W+20, top: top, passed: false });
+    }
+
+    function update(){
+      frame++;
+      // spawn pipes regularly
+      if(frame % 90 === 0) spawnPipe();
+
+      // bird physics
+      bird.vy += gravity;
+      bird.y += bird.vy;
+
+      // move pipes
+      for(let i = pipes.length-1; i>=0; i--){
+        pipes[i].x -= speed;
+        // score when passed
+        if(!pipes[i].passed && pipes[i].x + pipeWidth < bird.x - bird.r){
+          pipes[i].passed = true; score++; scoreEl.textContent = score; speed += 0.02; // slightly increase difficulty
+          if(score>high){ high = score; try{ localStorage.setItem('fb_high', high) }catch(e){} }
+        }
+        // remove off-screen
+        if(pipes[i].x < -pipeWidth) pipes.splice(i,1);
+      }
+
+      // collision with ground/ceiling
+      if(bird.y + bird.r > H - 48 || bird.y - bird.r < 0){ dead = true; running = false }
+
+      // collision with pipes
+      for(const p of pipes){
+        const inPipeX = bird.x + bird.r > p.x && bird.x - bird.r < p.x + pipeWidth;
+        if(inPipeX){
+          if(bird.y - bird.r < p.top || bird.y + bird.r > p.top + pipeGap){ dead = true; running = false }
+        }
+      }
+    }
+
+    function draw(){
+      // background
+      ctx.clearRect(0,0,W,H);
+      // sky gradient
+      const g = ctx.createLinearGradient(0,0,0,H);
+      g.addColorStop(0,'#87CEEB'); g.addColorStop(1,'#cbe6ff');
+      ctx.fillStyle = g; ctx.fillRect(0,0,W,H);
+
+      // clouds (simple)
+      for(let i=0;i<5;i++){
+        ctx.globalAlpha = 0.12; ctx.beginPath(); ctx.ellipse(60+i*120 + (frame*0.2)%480, 80 + (i%2?10:0), 60, 24, 0, 0, Math.PI*2); ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+
+      // pipes
+      for(const p of pipes){
+        ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--pipe') || '#2E8B57';
+        // top pipe
+        ctx.fillRect(p.x, 0, pipeWidth, p.top);
+        // bottom pipe
+        ctx.fillRect(p.x, p.top + pipeGap, pipeWidth, H - (p.top + pipeGap) - 48);
+        // pipe caps (rounded)
+        ctx.fillStyle = 'rgba(0,0,0,0.08)'; ctx.fillRect(p.x, p.top - 8, pipeWidth, 8);
+      }
+
+      // ground
+      ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--ground') || '#DEB887';
+      ctx.fillRect(0, H-48, W, 48);
+
+      // bird (circle with wing)
+      ctx.save(); ctx.translate(bird.x, bird.y);
+      ctx.rotate(Math.min(Math.max(bird.vy/8, -0.6), 0.9));
+      ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--bird') || '#FFD700';
+      ctx.beginPath(); ctx.arc(0,0,bird.r,0,Math.PI*2); ctx.fill();
+      // eye
+      ctx.fillStyle = '#222'; ctx.beginPath(); ctx.arc(6,-4,3,0,Math.PI*2); ctx.fill();
+      // wing
+      ctx.fillStyle = 'rgba(0,0,0,0.08)'; ctx.beginPath(); ctx.ellipse(-2,4,10,6, -0.8,0,Math.PI*2); ctx.fill();
+      ctx.restore();
+
+      // HUD
+      ctx.fillStyle = '#123'; ctx.font = '20px system-ui'; ctx.fillText('High: '+high, 12, 30);
+
+      if(!running){
+        ctx.fillStyle = 'rgba(0,0,0,0.45)'; ctx.fillRect(W/2-160, H/2-80, 320, 160);
+        ctx.fillStyle = '#fff'; ctx.textAlign='center'; ctx.font='28px system-ui';
+        if(dead){ ctx.fillText('Game Over', W/2, H/2 - 18); ctx.font='18px system-ui'; ctx.fillText('Score: '+score, W/2, H/2 + 6); ctx.fillText('Press R to restart', W/2, H/2 + 38); }
+        else{ ctx.fillText('Flying Bird', W/2, H/2 - 18); ctx.font='18px system-ui'; ctx.fillText('Click / Tap / Space to start', W/2, H/2 + 10); }
+        ctx.textAlign='start';
+      }
+    }
+
+    function loop(){
+      if(running) update();
+      draw();
+      requestAnimationFrame(loop);
+    }
+
+    // input
+    function flap(){ if(!running && !dead){ running=true; return } bird.vy = flapPower }
+    window.addEventListener('keydown', e => { if(e.code==='Space'){ e.preventDefault(); flap() } if(e.key==='r' || e.key==='R'){ reset() } });
+    canvas.addEventListener('mousedown', e => { flap() });
+    canvas.addEventListener('touchstart', e => { e.preventDefault(); flap() }, {passive:false});
+
+    // start
+    reset(); loop();
+
+    // small helper: center canvas on high-DPI screens
+    (function hdpi(){
+      const ratio = window.devicePixelRatio || 1; if(ratio===1) return;
+      canvas.width = W * ratio; canvas.height = H * ratio; canvas.style.width = W+'px'; canvas.style.height = H+'px'; ctx.setTransform(ratio,0,0,ratio,0,0);
+    })();
+
+  </script>
+</body>
+</html>
